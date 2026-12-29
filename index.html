@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Starfall — 2D Arcade Game</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Outfit:wght@400;500;600;700&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <!-- Animated 2D Sky Canvas (menu backdrop + playable game) -->
+  <canvas id="gameCanvas" aria-label="Starfall game canvas"></canvas>
+
+  <!-- Subtle corner controls -->
+  <div class="top-controls">
+    <div id="highScoreBadge" class="score-pill" aria-live="polite">
+      <span class="pill-icon" aria-hidden="true">★</span>
+      <span class="pill-label">Best</span>
+      <strong id="menuBestScore">0</strong>
+    </div>
+    <button
+      id="muteBtn"
+      class="icon-btn"
+      type="button"
+      aria-label="Toggle sound"
+      aria-pressed="false"
+      title="Sound On"
+    >
+      <svg id="soundOnIcon" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+        <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+        <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+      </svg>
+      <svg id="soundOffIcon" class="hidden" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+        <line x1="23" y1="9" x2="17" y2="15"></line>
+        <line x1="17" y1="9" x2="23" y2="15"></line>
+      </svg>
+    </button>
+  </div>
+
+  <!-- MAIN MENU -->
+  <main id="mainMenu" class="screen active" aria-label="Main Menu">
+    <div class="menu-card">
+      <div class="logo-emblem" aria-hidden="true">
+        <span class="emblem-star">✦</span>
+      </div>
+      <h1 class="game-title">STARFALL</h1>
+      <p class="game-tagline">Catch the falling stars. Dodge the storm.</p>
+
+      <nav class="menu-buttons" aria-label="Menu options">
+        <button id="playBtn" class="menu-btn btn-play" type="button" data-menu-item>
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true">
+            <path d="M8 5.14v13.72a1 1 0 0 0 1.52.85l10.9-6.86a1 1 0 0 0 0-1.7L9.52 4.29A1 1 0 0 0 8 5.14Z" />
+          </svg>
+          <span>Play</span>
+        </button>
+
+        <button id="instructionsBtn" class="menu-btn btn-instructions" type="button" data-menu-item>
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="9.5"></circle>
+            <path d="M12 16v-4"></path>
+            <path d="M12 8h.01"></path>
+          </svg>
+          <span>Instructions</span>
+        </button>
+
+        <button id="exitBtn" class="menu-btn btn-exit" type="button" data-menu-item>
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>
+            <polyline points="16 17 21 12 16 7"></polyline>
+            <line x1="21" y1="12" x2="9" y2="12"></line>
+          </svg>
+          <span>Exit</span>
+        </button>
+      </nav>
+
+      <p class="menu-hint">Use <kbd>↑</kbd> <kbd>↓</kbd> and <kbd>Enter</kbd> or click a button</p>
+    </div>
+  </main>
+
+  <!-- GAME HUD -->
+  <header id="gameHud" class="hud hidden" aria-label="Game status">
+    <div class="hud-left">
+      <div class="hud-stat">
+        <span class="hud-label">Score</span>
+        <strong id="hudScore">0</strong>
+      </div>
+      <div class="hud-stat">
+        <span class="hud-label">Best</span>
+        <strong id="hudBest">0</strong>
+      </div>
+      <div id="hudCombo" class="hud-combo hidden">x2</div>
+    </div>
+
+    <div class="hud-right">
+      <div id="hudLives" class="lives" aria-label="Lives remaining"></div>
+      <button id="pauseBtn" class="hud-btn" type="button" aria-label="Pause game" title="Pause (P)">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
+          <rect x="6" y="4" width="4" height="16" rx="1.5"></rect>
+          <rect x="14" y="4" width="4" height="16" rx="1.5"></rect>
+        </svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- INSTRUCTIONS MODAL -->
+  <section id="instructionsModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="instructionsTitle">
+    <div class="modal-backdrop" data-close-modal="instructionsModal"></div>
+    <div class="modal-card">
+      <h2 id="instructionsTitle" class="modal-title">How to Play</h2>
+
+      <div class="rules-list">
+        <div class="rule-item">
+          <div class="rule-badge star-badge" aria-hidden="true">★</div>
+          <div>
+            <h3>Catch Golden Stars</h3>
+            <p>Each star adds points. Chain catches together to build a bonus combo multiplier.</p>
+          </div>
+        </div>
+        <div class="rule-item">
+          <div class="rule-badge hazard-badge" aria-hidden="true">●</div>
+          <div>
+            <h3>Dodge Dark Meteors</h3>
+            <p>Avoid falling meteors or you will lose one of your three hearts.</p>
+          </div>
+        </div>
+        <div class="rule-item">
+          <div class="rule-badge heart-badge" aria-hidden="true">♥</div>
+          <div>
+            <h3>Survive &amp; Beat Your Best</h3>
+            <p>The sky speeds up as your score rises. Your high score is saved automatically.</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="controls-grid">
+        <div class="control-box">
+          <div class="key-group">
+            <kbd>←</kbd><kbd>→</kbd>
+            <span class="or">or</span>
+            <kbd>A</kbd><kbd>D</kbd>
+          </div>
+          <span>Move Left / Right</span>
+        </div>
+        <div class="control-box">
+          <div class="key-group">
+            <kbd>Mouse / Touch</kbd>
+          </div>
+          <span>Drag to Move</span>
+        </div>
+        <div class="control-box">
+          <div class="key-group">
+            <kbd>P</kbd><span class="or">or</span><kbd>Esc</kbd>
+          </div>
+          <span>Pause / Back</span>
+        </div>
+      </div>
+
+      <div class="modal-actions">
+        <button id="closeInstructionsBtn" class="menu-btn btn-secondary" type="button">Back to Menu</button>
+        <button id="instructionsPlayBtn" class="menu-btn btn-play" type="button">Play Now</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- PAUSE MODAL -->
+  <section id="pauseModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="pauseTitle">
+    <div class="modal-backdrop"></div>
+    <div class="modal-card modal-compact">
+      <h2 id="pauseTitle" class="modal-title">Paused</h2>
+      <p class="modal-subtitle">Take a breath — the stars can wait.</p>
+      <div class="modal-stack">
+        <button id="resumeBtn" class="menu-btn btn-play" type="button">Resume</button>
+        <button id="pauseRestartBtn" class="menu-btn btn-instructions" type="button">Restart</button>
+        <button id="pauseMenuBtn" class="menu-btn btn-secondary" type="button">Main Menu</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- GAME OVER MODAL -->
+  <section id="gameOverModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="gameOverTitle">
+    <div class="modal-backdrop"></div>
+    <div class="modal-card modal-compact">
+      <div id="newBestTag" class="new-best hidden">NEW BEST SCORE!</div>
+      <h2 id="gameOverTitle" class="modal-title">Game Over</h2>
+      <div class="result-stats">
+        <div class="result-box">
+          <span>Score</span>
+          <strong id="finalScore">0</strong>
+        </div>
+        <div class="result-box">
+          <span>Best</span>
+          <strong id="finalBest">0</strong>
+        </div>
+      </div>
+      <div class="modal-stack">
+        <button id="playAgainBtn" class="menu-btn btn-play" type="button">Play Again</button>
+        <button id="gameOverMenuBtn" class="menu-btn btn-secondary" type="button">Main Menu</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- EXIT CONFIRMATION MODAL -->
+  <section id="exitConfirmModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="exitTitle">
+    <div class="modal-backdrop" data-close-modal="exitConfirmModal"></div>
+    <div class="modal-card modal-compact">
+      <h2 id="exitTitle" class="modal-title">Exit Game?</h2>
+      <p class="modal-subtitle">Your best score is safely saved on this device.</p>
+      <div class="modal-actions">
+        <button id="cancelExitBtn" class="menu-btn btn-secondary" type="button">Stay</button>
+        <button id="confirmExitBtn" class="menu-btn btn-exit" type="button">Exit Game</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- FAREWELL / EXITED SCREEN -->
+  <section id="exitScreen" class="screen hidden" aria-label="Exited Game">
+    <div class="menu-card exit-card">
+      <div class="logo-emblem goodbye-emblem" aria-hidden="true">
+        <span class="emblem-star">✦</span>
+      </div>
+      <h2 class="game-title exit-heading">See You Soon</h2>
+      <p class="game-tagline">Thanks for playing Starfall! Your best score is <strong id="exitBestScore">0</strong>.</p>
+      <p id="exitNote" class="exit-note">You can safely close this browser tab, or return below.</p>
+      <div class="menu-buttons">
+        <button id="returnMenuBtn" class="menu-btn btn-play" type="button">Return to Menu</button>
+      </div>
+    </div>
+  </section>
+
+  <script src="game.js"></script>
+</body>
+</html>
