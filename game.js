@@ -303,8 +303,8 @@
         stops: [640, 430], // Floor ↔ Left Mid Platform
         stopIndex: 0,
         targetY: 640,
-        speed: 175,
-        mode: "toggle", // Activated with E / S / Down / Click or Call Switch
+        speed: 170,
+        mode: "manual", // Operated with E / S / Down / Click or Call Switch
         unlocked: true,
         pauseTimer: 0,
         direction: 1,
@@ -322,13 +322,13 @@
         h: 20,
         y: 470,
         prevY: 470,
-        stops: [470, 240], // Center Bridge ↔ Upper Center Platform
-        stopIndex: 0,
+        stops: [640, 470, 240], // Floor ↔ Center Bridge ↔ Upper Center Platform
+        stopIndex: 1,
         targetY: 470,
-        speed: 125,
-        mode: "auto", // Smooth automatic looping paper elevator
+        speed: 165,
+        mode: "manual", // Operated with E / S / Down / Click
         unlocked: true,
-        pauseTimer: 0.9,
+        pauseTimer: 0,
         direction: 1,
         color: "#34a89d",
         foldLight: "#f4fffe",
@@ -347,10 +347,10 @@
         stops: [640, 520, 310], // Floor ↔ Right Lower Ledge ↔ Exit Balcony
         stopIndex: 0,
         targetY: 640,
-        speed: 145,
-        mode: "auto", // Unlocks via upper Sky-Blue Switch; also clickable!
+        speed: 165,
+        mode: "manual", // Unlocks via upper Sky-Blue Switch; operated with E / Click
         unlocked: false,
-        pauseTimer: 0.85,
+        pauseTimer: 0,
         direction: 1,
         color: "#4a9ed4",
         foldLight: "#f2faff",
@@ -686,6 +686,26 @@
     if (cargo.broken) return;
 
     if (cargo.carried) {
+      // If standing on a paper elevator, drop cargo safely RIGHT ON the elevator deck
+      if (player.ridingElevator) {
+        const el = player.ridingElevator;
+        const sideOffset = player.facing > 0 ? player.w + 4 : -cargo.w - 4;
+        const safeX = Math.max(
+          el.x + 4,
+          Math.min(el.x + el.w - cargo.w - 4, player.x + sideOffset)
+        );
+        cargo.carried = false;
+        cargo.x = safeX;
+        cargo.y = el.y - cargo.h;
+        cargo.vx = 0;
+        cargo.vy = 0;
+        cargo.onGround = true;
+        cargo.ridingElevator = el;
+        sfx.drop();
+        spawnParticles(cargo.x + cargo.w / 2, el.y, "#faedcd", 5, 65);
+        return;
+      }
+
       // Safely drop cargo in front of Player 1 without clipping into any wall
       const solids = getSolidRects();
       const desiredX =
@@ -717,8 +737,8 @@
       cargo.carried = false;
       cargo.x = candidate.x;
       cargo.y = candidate.y;
-      cargo.vx = player.vx * 0.45 + player.facing * 45;
-      cargo.vy = Math.min(0, player.vy * 0.4);
+      cargo.vx = player.vx * 0.4 + player.facing * 40;
+      cargo.vy = Math.min(0, player.vy * 0.35);
       cargo.onGround = false;
       cargo.ridingElevator = null;
       sfx.drop();
@@ -768,14 +788,22 @@
       return;
     }
 
-    // Carry dropped cargo cleanly on moving paper elevators
+    // Keep cargo locked smoothly onto its elevator deck while riding
     if (cargo.ridingElevator) {
       const el = cargo.ridingElevator;
-      cargo.y += el.y - el.prevY;
+      const stillOver = cargo.x + cargo.w > el.x + 2 && cargo.x < el.x + el.w - 2;
+      if (stillOver) {
+        cargo.y = el.y - cargo.h;
+        cargo.vy = 0;
+        cargo.onGround = true;
+      } else {
+        cargo.ridingElevator = null;
+        cargo.onGround = false;
+      }
     }
 
     // Gentle ground/air friction
-    const drag = cargo.onGround ? 1400 : 180;
+    const drag = cargo.onGround ? 1500 : 180;
     cargo.vx = moveToward(cargo.vx, 0, drag * dt);
 
     // Horizontal motion & wall collision
@@ -795,53 +823,87 @@
       cargo.vx = 0;
     }
 
-    // Vertical gravity & solid collisions
+    // If riding an elevator and still overlapping it horizontally, skip falling so transport is rock-solid
+    if (cargo.ridingElevator) {
+      const el = cargo.ridingElevator;
+      if (cargo.x + cargo.w > el.x + 2 && cargo.x < el.x + el.w - 2) {
+        cargo.y = el.y - cargo.h;
+        cargo.vy = 0;
+        cargo.onGround = true;
+        return;
+      }
+      cargo.ridingElevator = null;
+      cargo.onGround = false;
+    }
+
+    // Sub-stepped vertical gravity & swept collision so cargo can NEVER fall through platforms or elevators
     const wasOnGround = cargo.onGround;
-    const prevBottom = cargo.y + cargo.h;
     cargo.vy = Math.min(cargo.vy + GRAVITY * dt, 980);
-    cargo.y += cargo.vy * dt;
+    const totalDy = cargo.vy * dt;
+    const subSteps = Math.max(1, Math.ceil(Math.abs(totalDy) / 8));
+    const subDt = dt / subSteps;
+
     cargo.onGround = false;
     cargo.ridingElevator = null;
-
     let landedVy = 0;
-    for (const s of solids) {
-      if (aabbOverlap(cargo, s)) {
-        if (cargo.vy >= 0) {
+
+    for (let step = 0; step < subSteps; step++) {
+      const prevBottom = cargo.y + cargo.h;
+      cargo.y += cargo.vy * subDt;
+
+      // Check solid walls, floor, and platforms (including swept top crossing)
+      for (const s of solids) {
+        const horiz = cargo.x + cargo.w > s.x && cargo.x < s.x + s.w;
+        if (cargo.vy >= 0 && horiz && prevBottom <= s.y + 4 && cargo.y + cargo.h >= s.y) {
           landedVy = Math.max(landedVy, cargo.vy);
           cargo.y = s.y - cargo.h;
           cargo.vy = 0;
           cargo.onGround = true;
-        } else {
-          cargo.y = s.y + s.h;
-          cargo.vy = 0;
+          break;
         }
-      }
-    }
-
-    if (cargo.y < ROOM_MIN_Y) {
-      cargo.y = ROOM_MIN_Y;
-      if (cargo.vy < 0) cargo.vy = 0;
-    } else if (cargo.y + cargo.h > ROOM_MAX_Y) {
-      landedVy = Math.max(landedVy, cargo.vy);
-      cargo.y = ROOM_MAX_Y - cargo.h;
-      cargo.vy = 0;
-      cargo.onGround = true;
-    }
-
-    // Land dropped cargo cleanly on moving paper elevators
-    if (cargo.vy >= 0) {
-      for (const el of elevators) {
-        const horizOverlap = cargo.x + cargo.w > el.x + 3 && cargo.x < el.x + el.w - 3;
-        const newBottom = cargo.y + cargo.h;
-        if (horizOverlap && prevBottom <= el.prevY + 14 && newBottom >= el.y - 2) {
-          landedVy = Math.max(landedVy, cargo.vy);
-          cargo.y = el.y - cargo.h;
-          cargo.vy = 0;
-          cargo.onGround = true;
-          cargo.ridingElevator = el;
+        if (aabbOverlap(cargo, s)) {
+          if (cargo.vy >= 0) {
+            landedVy = Math.max(landedVy, cargo.vy);
+            cargo.y = s.y - cargo.h;
+            cargo.vy = 0;
+            cargo.onGround = true;
+          } else {
+            cargo.y = s.y + s.h;
+            cargo.vy = 0;
+          }
           break;
         }
       }
+
+      // Check one-way paper elevator decks (swept crossing prevents falling through moving lifts!)
+      if (!cargo.onGround && cargo.vy >= 0) {
+        for (const el of elevators) {
+          const horiz = cargo.x + cargo.w > el.x + 2 && cargo.x < el.x + el.w - 2;
+          const prevElTop = el.prevY;
+          const currElTop = el.y;
+          if (horiz && prevBottom <= Math.max(prevElTop, currElTop) + 8 && cargo.y + cargo.h >= currElTop - 1) {
+            landedVy = Math.max(landedVy, cargo.vy);
+            cargo.y = currElTop - cargo.h;
+            cargo.vy = 0;
+            cargo.onGround = true;
+            cargo.ridingElevator = el;
+            break;
+          }
+        }
+      }
+
+      // Room floor / ceiling hard bounds
+      if (cargo.y < ROOM_MIN_Y) {
+        cargo.y = ROOM_MIN_Y;
+        if (cargo.vy < 0) cargo.vy = 0;
+      } else if (cargo.y + cargo.h > ROOM_MAX_Y) {
+        landedVy = Math.max(landedVy, cargo.vy);
+        cargo.y = ROOM_MAX_Y - cargo.h;
+        cargo.vy = 0;
+        cargo.onGround = true;
+      }
+
+      if (cargo.onGround) break;
     }
 
     // Fragile impact damage check on hard landing
@@ -853,47 +915,85 @@
   }
 
   // --- Elevator Controls ---
-  function toggleElevator(el) {
+  function getNearestStopIndex(el, yFeet) {
+    let bestIdx = 0;
+    let bestDist = Infinity;
+    for (let i = 0; i < el.stops.length; i++) {
+      const dist = Math.abs(yFeet - el.stops[i]);
+      if (dist < bestDist) {
+        bestDist = dist;
+        bestIdx = i;
+      }
+    }
+    return { index: bestIdx, dist: bestDist };
+  }
+
+  function advanceElevator(el) {
+    let nextIdx = el.stopIndex + el.direction;
+    if (nextIdx >= el.stops.length || nextIdx < 0) {
+      el.direction *= -1;
+      nextIdx = el.stopIndex + el.direction;
+    }
+    el.stopIndex = nextIdx;
+    el.targetY = el.stops[el.stopIndex];
+    sfx.lift();
+    spawnParticles(el.x + el.w / 2, el.y + el.h, el.color, 7, 95);
+  }
+
+  function toggleElevator(el, preferCallToPlayer = false) {
     if (!el.unlocked) {
       addFloatingText(el.x + el.w / 2, el.y - 26, "Find the Sky Switch!", "#2c7ab0");
       sfx.back();
       return;
     }
-    if (el.mode === "toggle") {
-      el.stopIndex = (el.stopIndex + 1) % el.stops.length;
-      el.targetY = el.stops[el.stopIndex];
-      sfx.lift();
-      spawnParticles(el.x + el.w / 2, el.y + el.h, el.color, 7, 100);
-    } else if (el.mode === "auto") {
-      // Allow players to manually nudge auto lifts to the next stop right away
-      el.pauseTimer = 0;
-      let nextIdx = el.stopIndex + el.direction;
-      if (nextIdx >= el.stops.length || nextIdx < 0) {
-        el.direction *= -1;
-        nextIdx = el.stopIndex + el.direction;
-      }
-      el.stopIndex = nextIdx;
-      el.targetY = el.stops[el.stopIndex];
-      sfx.lift();
-    }
-  }
 
-  function tryInteractLift() {
-    if (player.ridingElevator) {
-      toggleElevator(player.ridingElevator);
-      return;
-    }
-    // Check if standing close to any elevator
-    const pcx = player.x + player.w / 2;
-    const pcy = player.y + player.h / 2;
-    for (const el of elevators) {
-      const ecx = el.x + el.w / 2;
-      const ecy = el.y + el.h / 2;
-      if (Math.abs(pcx - ecx) < el.w / 2 + 65 && Math.abs(pcy - ecy) < 90) {
-        toggleElevator(el);
+    if (preferCallToPlayer && player.ridingElevator !== el) {
+      const nearest = getNearestStopIndex(el, player.y + player.h);
+      // If elevator is currently at a different floor than Player 1, CALL it to Player 1's floor
+      if (nearest.dist <= 95 && Math.abs(el.targetY - el.stops[nearest.index]) > 8) {
+        el.stopIndex = nearest.index;
+        el.targetY = el.stops[nearest.index];
+        sfx.lift();
+        addFloatingText(el.x + el.w / 2, el.y - 22, `Calling ${el.name}`, el.dark);
         return;
       }
     }
+
+    advanceElevator(el);
+  }
+
+  function getInteractableElevator() {
+    if (player.ridingElevator) {
+      return { el: player.ridingElevator, action: "move" };
+    }
+    const pcx = player.x + player.w / 2;
+    const pFeet = player.y + player.h;
+
+    let best = null;
+    let bestScore = Infinity;
+
+    for (const el of elevators) {
+      const ecx = el.x + el.w / 2;
+      const dx = Math.abs(pcx - ecx);
+      if (dx > el.w / 2 + 88) continue;
+
+      const nearest = getNearestStopIndex(el, pFeet);
+      if (nearest.dist <= 95 && dx < bestScore) {
+        bestScore = dx;
+        const atPlayerFloor = Math.abs(el.y - el.stops[nearest.index]) <= 24;
+        best = {
+          el,
+          action: !el.unlocked ? "locked" : atPlayerFloor ? "move" : "call",
+        };
+      }
+    }
+    return best;
+  }
+
+  function tryInteractLift() {
+    const info = getInteractableElevator();
+    if (!info) return;
+    toggleElevator(info.el, info.action === "call");
   }
 
   // --- Collision Helpers ---
@@ -909,12 +1009,13 @@
   }
 
   // --- Update Loop ---
-  function updateElevators(dt) {
+  function updateElevators(dt, previewAuto = false) {
     for (const el of elevators) {
       el.prevY = el.y;
       if (!el.unlocked) continue;
 
-      if (el.mode === "auto") {
+      if (previewAuto) {
+        // Gentle preview animation behind the main menu
         if (Math.abs(el.y - el.targetY) < 0.8) {
           el.y = el.targetY;
           el.pauseTimer -= dt;
@@ -926,28 +1027,21 @@
             }
             el.stopIndex = nextIdx;
             el.targetY = el.stops[el.stopIndex];
-            el.pauseTimer = 0.95;
+            el.pauseTimer = 1.1;
           }
         } else {
-          const step = Math.sign(el.targetY - el.y) * el.speed * dt;
-          if (Math.abs(step) >= Math.abs(el.targetY - el.y)) {
-            el.y = el.targetY;
-          } else {
-            el.y += step;
-          }
+          const step = Math.sign(el.targetY - el.y) * el.speed * 0.65 * dt;
+          el.y = Math.abs(step) >= Math.abs(el.targetY - el.y) ? el.targetY : el.y + step;
         }
+        continue;
+      }
+
+      // Manual gameplay mode: glides smoothly to targetY and waits cleanly for E / Click
+      if (Math.abs(el.y - el.targetY) >= 0.5) {
+        const step = Math.sign(el.targetY - el.y) * el.speed * dt;
+        el.y = Math.abs(step) >= Math.abs(el.targetY - el.y) ? el.targetY : el.y + step;
       } else {
-        // Toggle mode
-        if (Math.abs(el.y - el.targetY) >= 0.5) {
-          const step = Math.sign(el.targetY - el.y) * el.speed * dt;
-          if (Math.abs(step) >= Math.abs(el.targetY - el.y)) {
-            el.y = el.targetY;
-          } else {
-            el.y += step;
-          }
-        } else {
-          el.y = el.targetY;
-        }
+        el.y = el.targetY;
       }
     }
   }
@@ -1391,13 +1485,40 @@
       if (!el.unlocked) {
         drawLockIcon(cx, el.y - 20);
       } else {
+        const interact = appState === "playing" ? getInteractableElevator() : null;
+        const isTarget = interact && interact.el === el;
         const isRiding = player.ridingElevator === el;
         ctx.save();
-        ctx.fillStyle = isRiding ? el.dark : "rgba(36, 48, 76, 0.45)";
         ctx.font = '700 12px "Outfit", sans-serif';
         ctx.textAlign = "center";
-        const tag = el.mode === "toggle" ? "E / CLICK ⇅" : "AUTO ⇅";
-        ctx.fillText(tag, cx, el.y - 8);
+        if (isTarget) {
+          const nextIdx = (() => {
+            let n = el.stopIndex + el.direction;
+            if (n >= el.stops.length || n < 0) n = el.stopIndex - el.direction;
+            return Math.max(0, Math.min(el.stops.length - 1, n));
+          })();
+          const goingUp = el.stops[nextIdx] < el.y;
+          const tag =
+            interact.action === "call"
+              ? "[E] CALL"
+              : goingUp
+                ? "[E] UP ▲"
+                : "[E] DOWN ▼";
+          const tw = ctx.measureText(tag).width + 14;
+          const labelY = isRiding
+            ? (el.y < 620 ? el.y + el.h + 14 : el.y + el.h / 2)
+            : el.y - 22;
+          ctx.fillStyle = el.dark;
+          ctx.beginPath();
+          ctx.roundRect(cx - tw / 2, labelY - 9, tw, 18, 999);
+          ctx.fill();
+          ctx.fillStyle = "#fffaf2";
+          ctx.textBaseline = "middle";
+          ctx.fillText(tag, cx, labelY + 0.5);
+        } else {
+          ctx.fillStyle = isRiding ? el.dark : "rgba(36, 48, 76, 0.45)";
+          ctx.fillText("E ⇅", cx, el.y - 8);
+        }
         ctx.restore();
       }
     }
@@ -1841,7 +1962,7 @@
     } else if (appState === "menu" || appState === "exited") {
       // Gentle alive preview motion of the unlocked elevators behind the menu!
       roomPulse += dt;
-      updateElevators(dt * 0.8);
+      updateElevators(dt, true);
     }
 
     render();
