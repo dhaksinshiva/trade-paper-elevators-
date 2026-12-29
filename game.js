@@ -22,6 +22,13 @@
   const COYOTE_TIME = 0.11;
   const JUMP_BUFFER = 0.12;
 
+  // Fragile cargo constants
+  const CARGO_W = 36;
+  const CARGO_H = 34;
+  const CARGO_MAX_HP = 100;
+  const CARGO_SAFE_IMPACT = 380;
+  const CARGO_MAX_IMPACT = 820;
+
   const ROOM_MIN_X = 40;
   const ROOM_MAX_X = 1240;
   const ROOM_MIN_Y = 40;
@@ -54,6 +61,9 @@
   const gameHud = document.getElementById("gameHud");
   const hudSeals = document.getElementById("hudSeals");
   const hudTime = document.getElementById("hudTime");
+  const hudCargoPercent = document.getElementById("hudCargoPercent");
+  const hudCargoBar = document.getElementById("hudCargoBar");
+  const hudCargoFill = document.getElementById("hudCargoFill");
   const hudLiftStatus = document.getElementById("hudLiftStatus");
   const restartBtn = document.getElementById("restartBtn");
   const pauseBtn = document.getElementById("pauseBtn");
@@ -71,8 +81,13 @@
   const newBestTag = document.getElementById("newBestTag");
   const finalTime = document.getElementById("finalTime");
   const finalBestTime = document.getElementById("finalBestTime");
+  const finalCargoNote = document.getElementById("finalCargoNote");
   const playAgainBtn = document.getElementById("playAgainBtn");
   const winMenuBtn = document.getElementById("winMenuBtn");
+
+  const brokenModal = document.getElementById("brokenModal");
+  const retryBrokenBtn = document.getElementById("retryBrokenBtn");
+  const brokenMenuBtn = document.getElementById("brokenMenuBtn");
 
   const exitConfirmModal = document.getElementById("exitConfirmModal");
   const cancelExitBtn = document.getElementById("cancelExitBtn");
@@ -153,6 +168,12 @@
     seal: () => {
       playTone({ freq: 640, endFreq: 860, duration: 0.12, type: "triangle", volume: 0.07 });
       setTimeout(() => playTone({ freq: 860, endFreq: 1220, duration: 0.2, type: "sine", volume: 0.065 }), 80);
+    },
+    pickup: () => playTone({ freq: 360, endFreq: 540, duration: 0.08, type: "triangle", volume: 0.055 }),
+    drop: () => playTone({ freq: 310, endFreq: 210, duration: 0.08, type: "sine", volume: 0.05 }),
+    crack: () => {
+      playTone({ freq: 190, endFreq: 85, duration: 0.16, type: "sawtooth", volume: 0.065 });
+      setTimeout(() => playTone({ freq: 420, endFreq: 140, duration: 0.09, type: "square", volume: 0.03 }), 40);
     },
     win: () => {
       [523, 659, 784, 1046].forEach((f, i) => {
@@ -389,6 +410,22 @@
     squashY: 1,
   };
 
+  const cargo = {
+    x: 140,
+    y: 660 - CARGO_H,
+    w: CARGO_W,
+    h: CARGO_H,
+    vx: 0,
+    vy: 0,
+    hp: CARGO_MAX_HP,
+    maxHp: CARGO_MAX_HP,
+    carried: false,
+    onGround: true,
+    ridingElevator: null,
+    flashTimer: 0,
+    broken: false,
+  };
+
   // --- UI Helpers ---
   function syncBestTimeUI() {
     if (bestTime > 0) {
@@ -406,6 +443,14 @@
   function updateHud() {
     hudSeals.textContent = `${sealsCollected} / ${seals.length}`;
     hudTime.textContent = formatTime(elapsed);
+
+    const hpPct = Math.max(0, Math.min(100, Math.round((cargo.hp / cargo.maxHp) * 100)));
+    hudCargoPercent.textContent = `${hpPct}%`;
+    hudCargoBar.setAttribute("aria-valuenow", String(hpPct));
+    hudCargoFill.style.width = `${hpPct}%`;
+    hudCargoFill.classList.toggle("warn", hpPct <= 65 && hpPct > 35);
+    hudCargoFill.classList.toggle("danger", hpPct <= 35);
+
     const skyLift = elevators.find((e) => e.id === "sky");
     const isUnlocked = skyLift && skyLift.unlocked;
     hudLiftStatus.textContent = isUnlocked ? "Blue Lift: Unlocked" : "Blue Lift: Locked";
@@ -431,6 +476,7 @@
       isModalOpen(instructionsModal) ||
       isModalOpen(pauseModal) ||
       isModalOpen(winModal) ||
+      isModalOpen(brokenModal) ||
       isModalOpen(exitConfirmModal)
     );
   }
@@ -439,6 +485,7 @@
     instructionsModal.classList.add("hidden");
     pauseModal.classList.add("hidden");
     winModal.classList.add("hidden");
+    brokenModal.classList.add("hidden");
     exitConfirmModal.classList.add("hidden");
   }
 
@@ -463,6 +510,17 @@
     player.squashX = 1;
     player.squashY = 1;
     player.walkCycle = 0;
+
+    cargo.x = 140;
+    cargo.y = 660 - CARGO_H;
+    cargo.vx = 0;
+    cargo.vy = 0;
+    cargo.hp = CARGO_MAX_HP;
+    cargo.carried = false;
+    cargo.onGround = true;
+    cargo.ridingElevator = null;
+    cargo.flashTimer = 0;
+    cargo.broken = false;
 
     keys.left = false;
     keys.right = false;
@@ -571,9 +629,24 @@
     }
     finalTime.textContent = formatTime(elapsed);
     finalBestTime.textContent = formatTime(bestTime);
+    const pct = Math.max(0, Math.round((cargo.hp / cargo.maxHp) * 100));
+    finalCargoNote.textContent = `Cargo Health: ${pct}%`;
     newBestTag.classList.toggle("hidden", !isNewBest);
     winModal.classList.remove("hidden");
     playAgainBtn.focus({ preventScroll: true });
+  }
+
+  function triggerCargoBroken() {
+    appState = "broken";
+    cargo.broken = true;
+    cargo.carried = false;
+    cargo.hp = 0;
+    updateHud();
+    spawnParticles(cargo.x + cargo.w / 2, cargo.y + cargo.h / 2, "#c89666", 24, 230);
+    spawnParticles(cargo.x + cargo.w / 2, cargo.y + cargo.h / 2, "#faedcd", 14, 180);
+    sfx.crack();
+    brokenModal.classList.remove("hidden");
+    retryBrokenBtn.focus({ preventScroll: true });
   }
 
   // --- Effects Helpers ---
@@ -597,6 +670,186 @@
 
   function addFloatingText(x, y, text, color) {
     floatingHints.push({ x, y, text, color, life: 1.05, maxLife: 1.05 });
+  }
+
+  // --- Fragile Cargo Pick Up / Drop / Physics ---
+  function isPlayerNearCargo() {
+    if (cargo.broken) return false;
+    const pcx = player.x + player.w / 2;
+    const pcy = player.y + player.h / 2;
+    const ccx = cargo.x + cargo.w / 2;
+    const ccy = cargo.y + cargo.h / 2;
+    return Math.abs(pcx - ccx) <= 58 && Math.abs(pcy - ccy) <= 62;
+  }
+
+  function tryToggleCargo() {
+    if (cargo.broken) return;
+
+    if (cargo.carried) {
+      // Safely drop cargo in front of Player 1 without clipping into any wall
+      const solids = getSolidRects();
+      const desiredX =
+        player.facing > 0
+          ? player.x + player.w + 8
+          : player.x - cargo.w - 8;
+      const desiredY = Math.max(ROOM_MIN_Y + 2, player.y + player.h - cargo.h - 4);
+
+      const candidate = { x: desiredX, y: desiredY, w: cargo.w, h: cargo.h };
+      candidate.x = Math.max(ROOM_MIN_X, Math.min(ROOM_MAX_X - cargo.w, candidate.x));
+      let blocked = solids.some((s) => aabbOverlap(candidate, s));
+
+      if (blocked) {
+        // Fallback: release straight above/centered on Player 1
+        candidate.x = Math.max(
+          ROOM_MIN_X,
+          Math.min(ROOM_MAX_X - cargo.w, player.x + player.w / 2 - cargo.w / 2)
+        );
+        candidate.y = Math.max(ROOM_MIN_Y + 2, player.y - cargo.h + 6);
+        blocked = solids.some((s) => aabbOverlap(candidate, s));
+      }
+
+      if (blocked) {
+        addFloatingText(player.x + player.w / 2, player.y - 24, "No room to drop!", "#9e311c");
+        sfx.back();
+        return;
+      }
+
+      cargo.carried = false;
+      cargo.x = candidate.x;
+      cargo.y = candidate.y;
+      cargo.vx = player.vx * 0.45 + player.facing * 45;
+      cargo.vy = Math.min(0, player.vy * 0.4);
+      cargo.onGround = false;
+      cargo.ridingElevator = null;
+      sfx.drop();
+      return;
+    }
+
+    if (isPlayerNearCargo()) {
+      cargo.carried = true;
+      cargo.vx = 0;
+      cargo.vy = 0;
+      cargo.ridingElevator = null;
+      sfx.pickup();
+      spawnParticles(cargo.x + cargo.w / 2, cargo.y + cargo.h / 2, "#faedcd", 6, 80);
+    }
+  }
+
+  function applyCargoDamage(impactVy) {
+    const ratio = Math.min(1, (impactVy - CARGO_SAFE_IMPACT) / (CARGO_MAX_IMPACT - CARGO_SAFE_IMPACT));
+    const dmg = Math.max(12, Math.round(14 + ratio * 48));
+    cargo.hp = Math.max(0, cargo.hp - dmg);
+    cargo.flashTimer = 0.35;
+    spawnParticles(cargo.x + cargo.w / 2, cargo.y + cargo.h, "#c89666", 10, 145);
+    addFloatingText(cargo.x + cargo.w / 2, cargo.y - 14, `-${dmg} HP`, "#c95842");
+    sfx.crack();
+    if (cargo.hp <= 0) {
+      triggerCargoBroken();
+    }
+  }
+
+  function updateCargo(dt, solids) {
+    if (cargo.broken) return;
+    if (cargo.flashTimer > 0) cargo.flashTimer = Math.max(0, cargo.flashTimer - dt);
+
+    if (cargo.carried) {
+      // Smoothly position cargo directly above Player 1's head
+      const targetX = Math.max(
+        ROOM_MIN_X,
+        Math.min(ROOM_MAX_X - cargo.w, player.x + player.w / 2 - cargo.w / 2)
+      );
+      const targetY = Math.max(ROOM_MIN_Y, player.y - cargo.h - 4);
+      cargo.x += (targetX - cargo.x) * Math.min(1, dt * 26);
+      cargo.y += (targetY - cargo.y) * Math.min(1, dt * 26);
+      cargo.vx = player.vx;
+      cargo.vy = player.vy;
+      cargo.onGround = false;
+      cargo.ridingElevator = null;
+      return;
+    }
+
+    // Carry dropped cargo cleanly on moving paper elevators
+    if (cargo.ridingElevator) {
+      const el = cargo.ridingElevator;
+      cargo.y += el.y - el.prevY;
+    }
+
+    // Gentle ground/air friction
+    const drag = cargo.onGround ? 1400 : 180;
+    cargo.vx = moveToward(cargo.vx, 0, drag * dt);
+
+    // Horizontal motion & wall collision
+    cargo.x += cargo.vx * dt;
+    for (const s of solids) {
+      if (aabbOverlap(cargo, s)) {
+        if (cargo.vx > 0) cargo.x = s.x - cargo.w;
+        else if (cargo.vx < 0) cargo.x = s.x + s.w;
+        cargo.vx = 0;
+      }
+    }
+    if (cargo.x < ROOM_MIN_X) {
+      cargo.x = ROOM_MIN_X;
+      cargo.vx = 0;
+    } else if (cargo.x + cargo.w > ROOM_MAX_X) {
+      cargo.x = ROOM_MAX_X - cargo.w;
+      cargo.vx = 0;
+    }
+
+    // Vertical gravity & solid collisions
+    const wasOnGround = cargo.onGround;
+    const prevBottom = cargo.y + cargo.h;
+    cargo.vy = Math.min(cargo.vy + GRAVITY * dt, 980);
+    cargo.y += cargo.vy * dt;
+    cargo.onGround = false;
+    cargo.ridingElevator = null;
+
+    let landedVy = 0;
+    for (const s of solids) {
+      if (aabbOverlap(cargo, s)) {
+        if (cargo.vy >= 0) {
+          landedVy = Math.max(landedVy, cargo.vy);
+          cargo.y = s.y - cargo.h;
+          cargo.vy = 0;
+          cargo.onGround = true;
+        } else {
+          cargo.y = s.y + s.h;
+          cargo.vy = 0;
+        }
+      }
+    }
+
+    if (cargo.y < ROOM_MIN_Y) {
+      cargo.y = ROOM_MIN_Y;
+      if (cargo.vy < 0) cargo.vy = 0;
+    } else if (cargo.y + cargo.h > ROOM_MAX_Y) {
+      landedVy = Math.max(landedVy, cargo.vy);
+      cargo.y = ROOM_MAX_Y - cargo.h;
+      cargo.vy = 0;
+      cargo.onGround = true;
+    }
+
+    // Land dropped cargo cleanly on moving paper elevators
+    if (cargo.vy >= 0) {
+      for (const el of elevators) {
+        const horizOverlap = cargo.x + cargo.w > el.x + 3 && cargo.x < el.x + el.w - 3;
+        const newBottom = cargo.y + cargo.h;
+        if (horizOverlap && prevBottom <= el.prevY + 14 && newBottom >= el.y - 2) {
+          landedVy = Math.max(landedVy, cargo.vy);
+          cargo.y = el.y - cargo.h;
+          cargo.vy = 0;
+          cargo.onGround = true;
+          cargo.ridingElevator = el;
+          break;
+        }
+      }
+    }
+
+    // Fragile impact damage check on hard landing
+    if (!wasOnGround && cargo.onGround && landedVy > CARGO_SAFE_IMPACT) {
+      applyCargoDamage(landedVy);
+    } else if (!wasOnGround && cargo.onGround && landedVy > 180) {
+      sfx.drop();
+    }
   }
 
   // --- Elevator Controls ---
@@ -715,7 +968,8 @@
 
     // Horizontal smooth acceleration & deceleration (Arrow keys / WASD)
     const moveDir = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
-    const targetVx = moveDir * MOVE_SPEED;
+    const maxSpeed = cargo.carried ? MOVE_SPEED * 0.9 : MOVE_SPEED;
+    const targetVx = moveDir * maxSpeed;
     const accel = moveDir !== 0
       ? (player.onGround ? GROUND_ACCEL : AIR_ACCEL)
       : (player.onGround ? GROUND_DECEL : AIR_DECEL);
@@ -831,10 +1085,16 @@
       }
     }
 
-    // Check Floor Switches
+    // Update fragile cargo physics & collisions
+    updateCargo(dt, solids);
+    if (cargo.broken) return;
+
+    // Check Floor Switches (Player 1 OR dropped Cargo can activate them!)
     for (const sw of switches) {
       const hitBox = { x: sw.x - 4, y: sw.y - 8, w: sw.w + 8, h: sw.h + 10 };
-      const standingOn = aabbOverlap(player, hitBox) && player.onGround;
+      const playerOn = aabbOverlap(player, hitBox) && player.onGround;
+      const cargoOn = !cargo.broken && !cargo.carried && aabbOverlap(cargo, hitBox) && cargo.onGround;
+      const standingOn = playerOn || cargoOn;
       if (sw.id === "callCoral") {
         sw.pressed = standingOn;
         if (standingOn) {
@@ -1371,8 +1631,9 @@
 
     ctx.restore();
 
-    // Floating "Player 1" name badge above head (clamped cleanly inside room)
-    drawPlayerNameTag(cx, player.y - walkBob - 10);
+    // Floating "Player 1" name badge above head (lifts cleanly above carried cargo)
+    const nameAnchorY = cargo.carried && !cargo.broken ? cargo.y - 8 : player.y - walkBob - 10;
+    drawPlayerNameTag(cx, nameAnchorY);
   }
 
   function drawPlayerNameTag(centerX, anchorY) {
@@ -1420,6 +1681,111 @@
     ctx.restore();
   }
 
+  function drawCargo() {
+    if (cargo.broken) return;
+    const cx = cargo.x + cargo.w / 2;
+    const hpRatio = cargo.hp / cargo.maxHp;
+
+    // Soft grounded shadow
+    if (cargo.onGround) {
+      ctx.fillStyle = "rgba(36, 48, 76, 0.2)";
+      ctx.beginPath();
+      ctx.ellipse(cx, cargo.y + cargo.h, cargo.w * 0.52, 4.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.save();
+    // Subtle shake pulse on impact
+    const joltX = cargo.flashTimer > 0 ? Math.sin(roomPulse * 70) * 2.5 : 0;
+    ctx.translate(joltX, 0);
+
+    // Outer border (flashes coral on impact or low health)
+    const lowPulse = hpRatio <= 0.35 && Math.sin(roomPulse * 8) > 0.2;
+    ctx.fillStyle = cargo.flashTimer > 0 || lowPulse ? "#c95842" : "#5a3d24";
+    ctx.beginPath();
+    ctx.roundRect(cargo.x, cargo.y, cargo.w, cargo.h, 7);
+    ctx.fill();
+
+    // Kraft cardboard box body
+    ctx.fillStyle = cargo.flashTimer > 0 ? "#f7b5a6" : "#d4a373";
+    ctx.beginPath();
+    ctx.roundRect(cargo.x + 2.5, cargo.y + 2.5, cargo.w - 5, cargo.h - 5, 5);
+    ctx.fill();
+
+    // Top highlight flap & tape strip
+    ctx.fillStyle = "#e6be94";
+    ctx.fillRect(cargo.x + 3, cargo.y + 3, cargo.w - 6, 8);
+    ctx.fillStyle = "#faedcd";
+    ctx.fillRect(cx - 5, cargo.y + 2.5, 10, cargo.h - 5);
+
+    // Tiny fragile diamond mark on center
+    ctx.fillStyle = hpRatio <= 0.35 ? "#c95842" : "#9c5c28";
+    ctx.beginPath();
+    ctx.moveTo(cx, cargo.y + 13);
+    ctx.lineTo(cx + 5, cargo.y + 19);
+    ctx.lineTo(cx, cargo.y + 25);
+    ctx.lineTo(cx - 5, cargo.y + 19);
+    ctx.closePath();
+    ctx.fill();
+
+    // Damage cracks based on remaining cargo health
+    if (hpRatio < 0.75) {
+      ctx.strokeStyle = "#4d2f18";
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.moveTo(cargo.x + 6, cargo.y + 8);
+      ctx.lineTo(cargo.x + 14, cargo.y + 15);
+      ctx.lineTo(cargo.x + 10, cargo.y + 22);
+      ctx.stroke();
+    }
+    if (hpRatio < 0.4) {
+      ctx.strokeStyle = "#4d2f18";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(cargo.x + cargo.w - 7, cargo.y + 9);
+      ctx.lineTo(cargo.x + cargo.w - 15, cargo.y + 18);
+      ctx.lineTo(cargo.x + cargo.w - 11, cargo.y + 27);
+      ctx.stroke();
+    }
+
+    ctx.restore();
+
+    // Mini health bar directly above crate when damaged and not carried
+    if (!cargo.carried && cargo.hp < cargo.maxHp) {
+      const bw = 38;
+      const bh = 6;
+      const bx = cx - bw / 2;
+      const by = cargo.y - 12;
+      ctx.fillStyle = "rgba(36, 48, 76, 0.85)";
+      ctx.beginPath();
+      ctx.roundRect(bx - 1, by - 1, bw + 2, bh + 2, 999);
+      ctx.fill();
+      ctx.fillStyle = hpRatio > 0.65 ? "#34a89d" : hpRatio > 0.35 ? "#eab33e" : "#e87a64";
+      ctx.beginPath();
+      ctx.roundRect(bx, by, bw * Math.max(0, hpRatio), bh, 999);
+      ctx.fill();
+    }
+
+    // Crisp contextual pickup/drop prompt
+    if (appState === "playing") {
+      ctx.save();
+      ctx.textAlign = "center";
+      ctx.font = '700 11px "Outfit", sans-serif';
+      if (cargo.carried) {
+        const dropLabelY = Math.max(ROOM_MIN_Y + 12, cargo.y - 46);
+        ctx.fillStyle = "rgba(90, 61, 36, 0.8)";
+        ctx.fillText("F: DROP", cx, dropLabelY);
+      } else if (isPlayerNearCargo()) {
+        ctx.fillStyle = "#5a3d24";
+        ctx.fillText("F: PICK UP", cx, cargo.hp < cargo.maxHp ? cargo.y - 18 : cargo.y - 9);
+      } else if (cargo.hp === cargo.maxHp) {
+        ctx.fillStyle = "rgba(90, 61, 36, 0.58)";
+        ctx.fillText("FRAGILE", cx, cargo.y - 8);
+      }
+      ctx.restore();
+    }
+  }
+
   function drawParticlesAndHints() {
     for (const p of particles) {
       const a = Math.max(0, p.life / p.maxLife);
@@ -1457,6 +1823,7 @@
     drawExitDoor();
     drawPaperElevators();
     drawSeals();
+    drawCargo();
     drawPlayer();
     drawParticlesAndHints();
 
@@ -1543,6 +1910,11 @@
     sfx.back();
     showMainMenu();
   });
+  retryBrokenBtn.addEventListener("click", startGame);
+  brokenMenuBtn.addEventListener("click", () => {
+    sfx.back();
+    showMainMenu();
+  });
 
   // Backdrop clicks
   document.querySelectorAll("[data-close-modal]").forEach((backdrop) => {
@@ -1553,10 +1925,20 @@
     });
   });
 
-  // Click directly on any paper elevator to toggle/nudge it!
+  // Click directly on fragile cargo (when nearby) or any paper elevator!
   canvas.addEventListener("pointerdown", (e) => {
     if (appState !== "playing") return;
     const pt = screenToRoom(e.clientX, e.clientY);
+    if (
+      !cargo.broken &&
+      pt.x >= cargo.x - 8 &&
+      pt.x <= cargo.x + cargo.w + 8 &&
+      pt.y >= cargo.y - 10 &&
+      pt.y <= cargo.y + cargo.h + 10
+    ) {
+      tryToggleCargo();
+      return;
+    }
     for (const el of elevators) {
       if (pt.x >= el.x - 10 && pt.x <= el.x + el.w + 10 && pt.y >= el.y - 36 && pt.y <= el.y + el.h + 18) {
         toggleElevator(el);
@@ -1585,6 +1967,10 @@
       if (key === "e" || key === "arrowdown" || key === "s") {
         e.preventDefault();
         tryInteractLift();
+      }
+      if (key === "f" || key === "shift") {
+        e.preventDefault();
+        tryToggleCargo();
       }
       if (key === "r") {
         sfx.click();

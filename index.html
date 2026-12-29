@@ -103,6 +103,15 @@
         <span class="hud-label">Time</span>
         <strong id="hudTime">00:00</strong>
       </div>
+      <div class="hud-cargo" aria-label="Fragile cargo health">
+        <div class="hud-cargo-top">
+          <span class="hud-label">Cargo</span>
+          <strong id="hudCargoPercent">100%</strong>
+        </div>
+        <div class="cargo-bar-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100" id="hudCargoBar">
+          <div id="hudCargoFill" class="cargo-bar-fill"></div>
+        </div>
+      </div>
       <div id="hudLiftStatus" class="hud-status">Blue Lift: Locked</div>
     </div>
 
@@ -150,6 +159,13 @@
             <p>Gather every golden origami seal in the room to unlock the exit door on the upper-right balcony.</p>
           </div>
         </div>
+        <div class="rule-item">
+          <div class="rule-badge cargo-badge" aria-hidden="true">⬡</div>
+          <div>
+            <h3>Protect the Fragile Cargo</h3>
+            <p>Pick up and drop the kraft crate with <strong>F</strong> or <strong>Shift</strong>. Hard drops crack it—watch the Cargo health bar!</p>
+          </div>
+        </div>
       </div>
 
       <div class="controls-grid">
@@ -170,6 +186,12 @@
             <kbd>E</kbd><span class="or">/</span><kbd>↓</kbd><span class="or">/</span><kbd>Click</kbd>
           </div>
           <span>Toggle Lift</span>
+        </div>
+        <div class="control-box">
+          <div class="key-group">
+            <kbd>F</kbd><span class="or">/</span><kbd>Shift</kbd>
+          </div>
+          <span>Pick Up / Drop Cargo</span>
         </div>
       </div>
 
@@ -211,9 +233,24 @@
           <strong id="finalBestTime">00:00</strong>
         </div>
       </div>
+      <p id="finalCargoNote" class="cargo-result-note">Cargo Health: 100%</p>
       <div class="modal-stack">
         <button id="playAgainBtn" class="menu-btn btn-play" type="button">Play Again</button>
         <button id="winMenuBtn" class="menu-btn btn-secondary" type="button">Main Menu</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- CARGO BROKEN MODAL -->
+  <section id="brokenModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="brokenTitle">
+    <div class="modal-backdrop"></div>
+    <div class="modal-card modal-compact">
+      <div class="broken-tag">CARGO BROKEN</div>
+      <h2 id="brokenTitle" class="modal-title">Handle With Care!</h2>
+      <p class="modal-subtitle">The fragile cargo fell too hard and cracked open.</p>
+      <div class="modal-stack">
+        <button id="retryBrokenBtn" class="menu-btn btn-play" type="button">Try Again</button>
+        <button id="brokenMenuBtn" class="menu-btn btn-secondary" type="button">Main Menu</button>
       </div>
     </div>
   </section>
