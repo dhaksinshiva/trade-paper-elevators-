@@ -9,13 +9,28 @@
   const ROOM_H = 720;
 
   // Player physics
+  const PLAYER_NAME = "Player 1";
   const PLAYER_W = 34;
   const PLAYER_H = 46;
   const GRAVITY = 1550;
   const MOVE_SPEED = 290;
+  const GROUND_ACCEL = 2200;
+  const GROUND_DECEL = 1950;
+  const AIR_ACCEL = 1550;
+  const AIR_DECEL = 800;
   const JUMP_VEL = -610;
   const COYOTE_TIME = 0.11;
   const JUMP_BUFFER = 0.12;
+
+  const ROOM_MIN_X = 40;
+  const ROOM_MAX_X = 1240;
+  const ROOM_MIN_Y = 40;
+  const ROOM_MAX_Y = 660;
+
+  function moveToward(current, target, maxDelta) {
+    if (Math.abs(target - current) <= maxDelta) return target;
+    return current + Math.sign(target - current) * maxDelta;
+  }
 
   // --- DOM Elements ---
   const canvas = document.getElementById("gameCanvas");
@@ -447,6 +462,7 @@
     player.ridingElevator = null;
     player.squashX = 1;
     player.squashY = 1;
+    player.walkCycle = 0;
 
     keys.left = false;
     keys.right = false;
@@ -697,14 +713,22 @@
       player.y += dy;
     }
 
-    // Horizontal input
+    // Horizontal smooth acceleration & deceleration (Arrow keys / WASD)
     const moveDir = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
+    const targetVx = moveDir * MOVE_SPEED;
+    const accel = moveDir !== 0
+      ? (player.onGround ? GROUND_ACCEL : AIR_ACCEL)
+      : (player.onGround ? GROUND_DECEL : AIR_DECEL);
     if (moveDir !== 0) {
       player.facing = moveDir;
-      player.vx = moveDir * MOVE_SPEED;
+    }
+    player.vx = moveToward(player.vx, targetVx, accel * dt);
+
+    // Subtle walk cycle for smooth running animation
+    if (player.onGround && Math.abs(player.vx) > 24) {
+      player.walkCycle = (player.walkCycle || 0) + dt * (Math.abs(player.vx) / MOVE_SPEED) * 14;
     } else {
-      player.vx *= Math.pow(0.001, dt);
-      if (Math.abs(player.vx) < 2) player.vx = 0;
+      player.walkCycle = 0;
     }
 
     // Jump buffering & coyote time
@@ -741,6 +765,14 @@
         player.vx = 0;
       }
     }
+    // Keep Player 1 strictly inside room horizontal bounds
+    if (player.x < ROOM_MIN_X) {
+      player.x = ROOM_MIN_X;
+      player.vx = 0;
+    } else if (player.x + player.w > ROOM_MAX_X) {
+      player.x = ROOM_MAX_X - player.w;
+      player.vx = 0;
+    }
 
     // Vertical move & collision (solids + one-way top surfaces of paper elevators)
     const wasOnGround = player.onGround;
@@ -766,6 +798,15 @@
           player.vy = 0;
         }
       }
+    }
+    // Safety clamp inside room vertical bounds
+    if (player.y < ROOM_MIN_Y) {
+      player.y = ROOM_MIN_Y;
+      if (player.vy < 0) player.vy = 0;
+    } else if (player.y + player.h > ROOM_MAX_Y) {
+      player.y = ROOM_MAX_Y - player.h;
+      player.vy = 0;
+      player.onGround = true;
     }
 
     // Stand cleanly on top of Paper Elevators
@@ -1264,6 +1305,9 @@
   function drawPlayer() {
     const cx = player.x + player.w / 2;
     const bottomY = player.y + player.h;
+    const speedRatio = Math.min(1, Math.abs(player.vx) / MOVE_SPEED);
+    const walkBob = player.onGround ? Math.abs(Math.sin(player.walkCycle || 0)) * 3.5 * speedRatio : 0;
+    const footStride = player.onGround ? Math.sin(player.walkCycle || 0) * 5.5 * speedRatio : 0;
 
     // Grounded soft shadow
     if (player.onGround) {
@@ -1274,16 +1318,23 @@
     }
 
     ctx.save();
-    ctx.translate(cx, bottomY);
+    ctx.translate(cx, bottomY - walkBob);
     ctx.scale(player.squashX, player.squashY);
 
+    // Subtle animated paper feet
+    ctx.fillStyle = "#24304c";
+    ctx.beginPath();
+    ctx.roundRect(-10 - footStride, -6, 8, 7, 3);
+    ctx.roundRect(2 + footStride, -6, 8, 7, 3);
+    ctx.fill();
+
     // Cute fluttering coral scarf tail behind explorer
-    const wave = Math.sin(roomPulse * 10) * 3;
+    const wave = Math.sin(roomPulse * (8 + speedRatio * 8)) * (2.5 + speedRatio * 2.5);
     ctx.fillStyle = "#e87a64";
     ctx.beginPath();
     ctx.moveTo(-player.facing * 8, -22);
-    ctx.lineTo(-player.facing * 24, -18 + wave);
-    ctx.lineTo(-player.facing * 20, -10 + wave);
+    ctx.lineTo(-player.facing * (22 + speedRatio * 6), -18 + wave);
+    ctx.lineTo(-player.facing * (18 + speedRatio * 5), -10 + wave);
     ctx.lineTo(-player.facing * 6, -15);
     ctx.closePath();
     ctx.fill();
@@ -1291,13 +1342,13 @@
     // Folded paper explorer body
     ctx.fillStyle = "#2b3654";
     ctx.beginPath();
-    ctx.roundRect(-player.w / 2, -player.h, player.w, player.h, 11);
+    ctx.roundRect(-player.w / 2, -player.h, player.w, player.h - 2, 11);
     ctx.fill();
 
     // Cream paper front sheet with diagonal fold
     ctx.fillStyle = "#fffaf0";
     ctx.beginPath();
-    ctx.roundRect(-player.w / 2 + 3, -player.h + 3, player.w - 6, player.h - 6, 8);
+    ctx.roundRect(-player.w / 2 + 3, -player.h + 3, player.w - 6, player.h - 8, 8);
     ctx.fill();
 
     // Little origami cap stripe
@@ -1318,6 +1369,54 @@
     ctx.arc(5 + eyeOffset, -26, 2.7, 0, Math.PI * 2);
     ctx.fill();
 
+    ctx.restore();
+
+    // Floating "Player 1" name badge above head (clamped cleanly inside room)
+    drawPlayerNameTag(cx, player.y - walkBob - 10);
+  }
+
+  function drawPlayerNameTag(centerX, anchorY) {
+    ctx.save();
+    ctx.font = '700 12px "Fredoka", "Outfit", sans-serif';
+    const textW = ctx.measureText(PLAYER_NAME).width;
+    const padX = 10;
+    const tagW = textW + padX * 2;
+    const tagH = 22;
+
+    // Keep tag neatly inside interior ceiling/wall bounds
+    const tagX = Math.max(ROOM_MIN_X + 4, Math.min(ROOM_MAX_X - tagW - 4, centerX - tagW / 2));
+    const tagY = Math.max(ROOM_MIN_Y + 4, anchorY - tagH - 6);
+    const pointerX = Math.max(tagX + 8, Math.min(tagX + tagW - 8, centerX));
+
+    // Pill shadow
+    ctx.fillStyle = "rgba(18, 24, 38, 0.22)";
+    ctx.beginPath();
+    ctx.roundRect(tagX + 1, tagY + 2, tagW, tagH, 999);
+    ctx.fill();
+
+    // Pill body
+    ctx.fillStyle = "#24304c";
+    ctx.strokeStyle = "#fffaf0";
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.roundRect(tagX, tagY, tagW, tagH, 999);
+    ctx.fill();
+    ctx.stroke();
+
+    // Small downward triangle pointer
+    ctx.fillStyle = "#24304c";
+    ctx.beginPath();
+    ctx.moveTo(pointerX - 4.5, tagY + tagH - 1);
+    ctx.lineTo(pointerX + 4.5, tagY + tagH - 1);
+    ctx.lineTo(pointerX, tagY + tagH + 5);
+    ctx.closePath();
+    ctx.fill();
+
+    // Crisp Player 1 label
+    ctx.fillStyle = "#fffaf0";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(PLAYER_NAME, tagX + tagW / 2, tagY + tagH / 2 + 0.5);
     ctx.restore();
   }
 
@@ -1471,8 +1570,14 @@
     const key = e.key.toLowerCase();
 
     if (appState === "playing") {
-      if (key === "arrowleft" || key === "a") keys.left = true;
-      if (key === "arrowright" || key === "d") keys.right = true;
+      if (key === "arrowleft" || key === "a") {
+        e.preventDefault();
+        keys.left = true;
+      }
+      if (key === "arrowright" || key === "d") {
+        e.preventDefault();
+        keys.right = true;
+      }
       if (key === " " || key === "arrowup" || key === "w") {
         e.preventDefault();
         player.jumpBuffer = JUMP_BUFFER;
@@ -1536,6 +1641,12 @@
     const key = e.key.toLowerCase();
     if (key === "arrowleft" || key === "a") keys.left = false;
     if (key === "arrowright" || key === "d") keys.right = false;
+  });
+
+  // Release held movement keys if window loses focus
+  window.addEventListener("blur", () => {
+    keys.left = false;
+    keys.right = false;
   });
 
   // --- Boot ---
